@@ -322,7 +322,16 @@ static void InitAll(bool needD3D12) {
     CVK(vkCreateInstance(&ic, nullptr, &g_vkInst), __LINE__);
     uint32_t pc; CVK(vkEnumeratePhysicalDevices(g_vkInst, &pc, nullptr), __LINE__);
     VkPhysicalDevice* pds = new VkPhysicalDevice[pc]; CVK(vkEnumeratePhysicalDevices(g_vkInst, &pc, pds), __LINE__);
-    g_vkPhys = pds[0]; delete[] pds;
+    // Pick the Vulkan device that is the same physical GPU as HIP device 0 (match by UUID).
+    // Taking pds[0] picks the wrong GPU on multi-GPU systems (e.g. AMD iGPU + NVIDIA dGPU).
+    g_vkPhys = pds[0];
+    for (uint32_t i = 0; i < pc; i++) {
+        VkPhysicalDeviceIDProperties idp{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ID_PROPERTIES};
+        VkPhysicalDeviceProperties2 p2{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, &idp};
+        vkGetPhysicalDeviceProperties2(pds[i], &p2);
+        if (memcmp(idp.deviceUUID, dp.uuid.bytes, VK_UUID_SIZE) == 0) { g_vkPhys = pds[i]; break; }
+    }
+    delete[] pds;
     VkPhysicalDeviceProperties pdp; vkGetPhysicalDeviceProperties(g_vkPhys, &pdp);
 
     int rtv = 0, drv = 0; hipRuntimeGetVersion(&rtv); hipDriverGetVersion(&drv);
